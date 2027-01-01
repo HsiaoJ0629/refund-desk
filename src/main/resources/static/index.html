@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Larkspur Air refunds</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  textarea { display: block; width: 100%; box-sizing: border-box; margin: .25rem 0 .5rem; }
+  .entry { border-top: 1px solid #ccc; padding: .5rem 0; white-space: pre-wrap; }
+  .error { color: #a00; }
+  li { padding: .25rem 0; }
+  li button { margin-left: .5rem; }
+</style>
+</head>
+<body>
+<h1>Larkspur Air refunds</h1>
+<div id="log" aria-live="polite"></div>
+<form id="chat">
+  <label for="message">Your message</label>
+  <textarea id="message" rows="3" maxlength="2000" required></textarea>
+  <button id="send">Send</button>
+</form>
+<section aria-labelledby="staff-heading">
+  <h2 id="staff-heading">Staff: refund approvals</h2>
+  <p>No real money moves. Staff access is not protected: anyone who can open this page can decide.</p>
+  <button type="button" id="refresh">Refresh</button>
+  <p id="staff-error" class="error" role="alert"></p>
+  <ul id="refunds"></ul>
+</section>
+<script>
+  const log = document.getElementById('log');
+  const input = document.getElementById('message');
+  const send = document.getElementById('send');
+  let conversationId = null;
+
+  function add(parent, tag, text, className) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    if (className) element.className = className;
+    parent.appendChild(element);
+    return element;
+  }
+
+  const list = document.getElementById('refunds');
+  const refresh = document.getElementById('refresh');
+  const staffError = document.getElementById('staff-error');
+  let latestLoad = 0;
+
+  function aud(cents) {
+    return 'AUD ' + Math.floor(cents / 100) + '.' + String(cents % 100).padStart(2, '0');
+  }
+
+  function chatText(refund) {
+    return 'Refund ' + aud(refund.amountCents) + ': ' + refund.status;
+  }
+
+  async function loadRefunds() {
+    const load = ++latestLoad;
+    try {
+      const response = await fetch('/api/refunds');
+      if (!response.ok) throw new Error();
+      const refunds = await response.json();
+      if (load !== latestLoad) return; // a newer load is on its way; do not show older data
+      staffError.textContent = '';
+      list.replaceChildren();
+      for (const refund of refunds) {
+        const item = add(list, 'li', [refund.bookingReference, aud(refund.amountCents),
+            'clause ' + refund.clauseId, refund.status].join(', '));
+        if (refund.status === 'PENDING_APPROVAL') {
+          for (const [label, decision] of [['Approve', 'APPROVE'], ['Reject', 'REJECT']]) {
+            const button = add(item, 'button', label + ' ' + refund.bookingReference);
+            button.type = 'button';
+            button.addEventListener('click', () => decide(refund.id, decision));
+          }
+        }
+        for (const entry of log.querySelectorAll('[data-refund-id]')) {
+          if (entry.dataset.refundId === refund.id) entry.textContent = chatText(refund);
+        }
+      }
+    } catch (error) {
+      if (load !== latestLoad) return; // an older request failing late says nothing about the newest one
+      staffError.textContent = 'Could not load refunds. Press Refresh to try again.';
+    }
+  }
+
+  async function decide(id, decision) {
+    let failure = '';
+    try {
+      const response = await fetch('/api/refunds/' + encodeURIComponent(id) + '/decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision })
+      });
+      if (!response.ok) {
+        const body = await response.json();
+        failure = 'Error ' + response.status + ': ' + (body.error || 'Request failed.');
+      }
+    } catch (error) {
+      failure = 'Could not reach the server. Please try again.';
+    }
+    await loadRefunds();
+    if (failure) staffError.textContent = failure;
+    refresh.focus(); // the clicked button is gone after the list is rebuilt
+  }
+
+  refresh.addEventListener('click', loadRefunds);
+  loadRefunds();
+
+  document.getElementById('chat').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const message = input.value;
+    add(log, 'p', 'You: ' + message, 'entry');
+    send.disabled = true;
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId, message })
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        if (response.status === 404 || response.status === 409) conversationId = null;
+        add(log, 'p', 'Error ' + response.status + ': ' + (body.error || 'Request failed.'), 'entry error');
+        return;
+      }
+      conversationId = body.conversationId;
+      input.value = '';
+      const entry = add(log, 'div', '', 'entry');
+      const label = {
+        ANSWER: 'General information, not a decision on your booking',
+        DENY: 'No refund under this policy'
+      }[body.kind];
+      if (label) add(entry, 'strong', label);
+      add(entry, 'p', body.message);
+      for (const citation of body.citations) {
+        add(entry, 'blockquote', citation.clauseId + ': ' + citation.quote);
+      }
+      if (body.refund) {
+        add(entry, 'strong', chatText(body.refund)).dataset.refundId = body.refund.id;
+      }
+      await loadRefunds();
+    } catch (error) {
+      add(log, 'p', 'Could not reach the server. Please try again.', 'entry error');
+    } finally {
+      send.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
