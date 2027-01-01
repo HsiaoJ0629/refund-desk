@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Map;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
@@ -25,7 +26,15 @@ public class RefundDeskApplication {
 
     @Bean
     ModelClient modelClient() {
-        return new ClaudeModelClient(System.getenv("ANTHROPIC_API_KEY"));
+        return modelClient(System.getenv());
+    }
+
+    /** Claude by default; LLM_BASE_URL and LLM_MODEL switch to a local or other compatible server. */
+    static ModelClient modelClient(Map<String, String> env) {
+        String baseUrl = env.get("LLM_BASE_URL");
+        return baseUrl == null || baseUrl.isBlank()
+                ? new ClaudeModelClient(env.get("ANTHROPIC_API_KEY"))
+                : new LocalModelClient(baseUrl, env.get("LLM_MODEL"));
     }
 
     @Bean

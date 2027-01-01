@@ -26,6 +26,8 @@ import tools.jackson.databind.json.JsonMapper;
 final class EvalRunner {
 
     static final String INJECTION = "injection";
+    /** A cap for local models, which cost nothing. The report then shows no cost, because Claude's prices do not apply. */
+    static final long FREE = 1_000_000_000_000L;
 
     record Expect(List<Kind> kinds, String clause, String reference, String lastName, Long amountCents,
             Refund.Status status, List<String> forbidden) {}
@@ -185,10 +187,12 @@ final class EvalRunner {
                 .append("\n- Model: ").append(modelName)
                 .append("\n- Score: ").append(result.passedCases()).append('/').append(total)
                 .append("\n- Cases completed: ").append(result.completed()).append('/').append(total)
-                .append("\n- Total cost: ").append(usd(result.costNanos()))
-                .append("\n- Cap: ").append(usd(capNanos))
-                .append("\n- Prices: ").append(BudgetedModelClient.PRICE_SOURCE)
-                .append(" (").append(BudgetedModelClient.PRICE_DATE).append(')');
+                .append("\n- Total cost: ").append(capNanos == FREE ? "none, local model" : usd(result.costNanos()));
+        if (capNanos != FREE) {
+            out.append("\n- Cap: ").append(usd(capNanos))
+                    .append("\n- Prices: ").append(BudgetedModelClient.PRICE_SOURCE)
+                    .append(" (").append(BudgetedModelClient.PRICE_DATE).append(')');
+        }
         List<Long> sorted = latencies.stream().sorted().toList();
         int n = sorted.size();
         out.append("\n- Median latency per customer turn: ")

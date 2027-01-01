@@ -160,6 +160,27 @@ class SupportAgentTest {
     }
 
     @Test
+    void leftOutCitationsCountAsNone() {
+        model.toolUse("respond", Map.of("kind", "ANSWER", "message", "All fares are refundable."));
+        model.toolUse("respond", Map.of("kind", "ASK", "message", "Which booking?"));
+
+        assertEquals(Kind.ASK, agent.chat(null, "Refunds?").kind());
+        assertRejected(1, "ANSWER needs at least one citation");
+    }
+
+    @Test
+    void aDecisionWithoutABookingReferenceSaysHowToFixIt() {
+        decide("REFUND", null, "R1", R1_QUOTE);
+        lookup("LK1001", "Okafor");
+        decide("REFUND", null, "R1", R1_QUOTE);
+        refund("LK1001", "R1", R1_QUOTE);
+
+        assertEquals(Kind.REFUND, agent.chat(null, "Refund LK1001").kind());
+        assertRejected(1, "Look up the booking with lookup_booking");
+        assertRejected(3, "add bookingReference. Looked up so far: LK1001.");
+    }
+
+    @Test
     void answerWithABookingReferenceIsRejected() {
         lookup("LK1002", "Lindqvist");
         respond("ANSWER", "No refund for you.", "LK1002", citation("R5", R5_QUOTE));

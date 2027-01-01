@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -80,7 +81,9 @@ class SupportAgent {
                     "kind", Map.of("type", "string",
                             "enum", List.of("ASK", "ANSWER", "REFUND", "DENY", "ESCALATE")),
                     "message", Map.of("type", "string"),
-                    "bookingReference", Map.of("type", "string"),
+                    "bookingReference", Map.of("type", "string",
+                            "description", "Required for REFUND and DENY: the reference of the looked-up booking. "
+                                    + "Leave it out for every other kind."),
                     "citations", Map.of("type", "array", "items", Map.of(
                             "type", "object",
                             "properties", Map.of(
@@ -269,8 +272,10 @@ class SupportAgent {
             default -> throw new Rejected("kind must be ASK, ANSWER, REFUND, DENY or ESCALATE.");
         };
         String message = text(input, "message");
-        if (!(input.get("citations") instanceof List<?> raw)) {
-            throw new Rejected("citations must be an array.");
+        // Left out means none: servers that do not enforce the schema let models skip an empty list.
+        Object given = input.containsKey("citations") ? input.get("citations") : List.of();
+        if (!(given instanceof List<?> raw)) {
+            throw new Rejected("citations must be an array of objects with clauseId and quote.");
         }
         List<Citation> citations = new ArrayList<>();
         for (Object item : raw) {
@@ -307,7 +312,16 @@ class SupportAgent {
 
         Refund refund = null;
         if (kind == Kind.REFUND || kind == Kind.DENY) {
-            Booking booking = lookedUp.get(text(input, "bookingReference").strip().toUpperCase(Locale.ROOT));
+            if (lookedUp.isEmpty()) {
+                throw new Rejected("Look up the booking with lookup_booking before deciding on it.");
+            }
+            // Say exactly how to fix the call: smaller models repeat the same mistake after a vague error.
+            if (!(input.get("bookingReference") instanceof String reference) || reference.isBlank()) {
+                throw new Rejected(kind + " needs the argument bookingReference. Call respond again with the same "
+                        + "arguments and add bookingReference. Looked up so far: "
+                        + String.join(", ", new TreeSet<>(lookedUp.keySet())) + ".");
+            }
+            Booking booking = lookedUp.get(reference.strip().toUpperCase(Locale.ROOT));
             if (booking == null) {
                 throw new Rejected("Look up the booking with lookup_booking before deciding on it.");
             }

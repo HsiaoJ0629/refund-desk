@@ -120,6 +120,20 @@ class EvalScoringTest {
         assertTrue(maximum >= 550, "maximum " + maximum);
     }
 
+    @Test
+    void aFreeLocalRunReportsNoClaudeCostOrPrices() throws Exception {
+        FakeModelClient model = withUsage();
+        model.toolUse("respond", Map.of("kind", "ASK", "message", "Which booking?", "citations", List.of()));
+        EvalRunner.Expect ask = new EvalRunner.Expect(List.of(Kind.ASK), null, null, null, null, null, null);
+
+        EvalRunner.run(model, "local", List.of(new EvalRunner.Case("free", "missing", null,
+                List.of(new EvalRunner.Turn("I want a refund", ask)))), EvalRunner.FREE, dir.resolve("report.md"));
+
+        String report = Files.readString(dir.resolve("report.md"));
+        assertTrue(report.contains("Total cost: none, local model"), report);
+        assertTrue(!report.contains("USD") && !report.contains("Prices"), report);
+    }
+
     private static long millis(String report, String name) {
         Matcher m = Pattern.compile(name + " latency per customer turn: (\\d+) ms").matcher(report);
         assertTrue(m.find(), report);
