@@ -73,7 +73,8 @@ call that the limit does not count.
 ## CI
 
 Pull requests and pushes to `main` run the tests. Pull requests also run the live eval, using the
-repository secret `ANTHROPIC_API_KEY`. The workflow has not yet run on GitHub.
+repository secret `ANTHROPIC_API_KEY`. The tests pass on GitHub;
+the eval job has not run there yet.
 
 - **Opening, reopening or pushing to a pull request starts another eval run of up to USD 1.00.** A new
   push cancels the older run, but a cancelled run still costs what it has used.
